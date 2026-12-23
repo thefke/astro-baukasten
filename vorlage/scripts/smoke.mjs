@@ -7,7 +7,8 @@
 //   node scripts/smoke.mjs <ordner>     prüft einen anderen Build-Ordner als dist/
 //
 // Braucht das Paket playwright (npm i -D playwright) und einmal
-// `npx playwright install chromium`. Liegt Chromium woanders:
+// `npx playwright install chromium`. In Cloud-Sessions von Claude Code liegt Chromium
+// unter /opt/pw-browsers/chromium, das findet der Test von allein. Liegt es woanders:
 // CHROMIUM_PFAD=/pfad/zu/chromium npm run smoke
 //
 // Je Seite, auf Handy (390 px) und Desktop (1280 px):
@@ -121,7 +122,10 @@ await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const basis = `http://127.0.0.1:${server.address().port}`;
 const eigen = (url) => url.startsWith(basis);
 
-const browser = await chromium.launch(process.env.CHROMIUM_PFAD ? { executablePath: process.env.CHROMIUM_PFAD } : {});
+// Cloud-Sessions bringen Chromium mit, aber oft für eine andere Playwright-Version. Ohne den Pfad findet Playwright es nicht.
+const CLOUD = '/opt/pw-browsers/chromium';
+const pfad = process.env.CHROMIUM_PFAD || (fs.existsSync(CLOUD) ? CLOUD : '');
+const browser = await chromium.launch(pfad ? { executablePath: pfad } : {});
 try {
   for (const b of BREITEN) {
     const context = await browser.newContext({ viewport: { width: b.width, height: b.height } });

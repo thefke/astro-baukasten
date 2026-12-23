@@ -1,0 +1,34 @@
+# Build und Deploy bei Netlify. Anderer Host: Datei löschen.
+
+[build]
+  # check statt build: Findet das Prüfskript etwas, bricht der Deploy ab und die alte Fassung bleibt live.
+  # Wer lieber trotzdem deployt, schreibt hier `npm run build`.
+  command = "npm run check"
+  publish = "dist"
+
+  # Kein Deploy, wenn sich nichts geändert hat, das auf der Website landet. Doku, Skripte und Skills kosten so nichts.
+  # Exit 0 heißt überspringen, alles andere heißt deployen.
+  # Aufgezählt ist, was zählt. Eine Regel „alles außer *.md“ würde neue Artikel aus src/content/ verschlucken.
+  # Liest der Build eine weitere Datei, gehört sie in die Liste.
+  # Der Vergleich davor: Sind beide Stände gleich (Cache geleert, Deploy von Hand gestartet), wird immer gebaut.
+  ignore = """
+    [ "$CACHED_COMMIT_REF" != "$COMMIT_REF" ] && \
+    git diff --quiet "$CACHED_COMMIT_REF" "$COMMIT_REF" -- \
+      src public astro.config.mjs tsconfig.json package.json package-lock.json netlify.toml
+  """
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "SAMEORIGIN"
+
+# Dateien unter /_astro/ tragen einen Hash im Namen: Ändert sich der Inhalt, ändert sich die Adresse.
+[[headers]]
+  for = "/_astro/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

@@ -1,0 +1,108 @@
+---
+// Einwilligung für den Google Tag Manager, ohne Tool eines Dritten.
+// Ohne Wahl steht die Leiste am unteren Rand. „Zustimmen“ lädt den Tag Manager, „Ablehnen“ lädt nichts.
+// Jeder Knopf mit data-einwilligung-oeffnen (etwa im Footer) öffnet die Leiste wieder.
+//
+//   <Einwilligung gtm="GTM-XXXXXXX" datenschutz="/datenschutz/" />
+//
+// Einmal ins Layout, vor </body>. Beide Knöpfe sehen gleich aus, das bleibt so: Keiner drängt sich vor.
+// Aussehen über DESIGN.md: Farben unten durch die Tokens des Projekts ersetzen.
+interface Props {
+  /** Container-ID aus dem Tag Manager. Leer: keine Leiste, keine Messung. */
+  gtm?: string;
+  /** Pfad der Datenschutzerklärung */
+  datenschutz: string;
+}
+const { gtm, datenschutz } = Astro.props;
+---
+{gtm && (
+  <section id="einwilligung" aria-label="Einwilligung zur Messung" data-gtm={gtm} hidden>
+    <p>
+      Dürfen wir mit Google Analytics messen, welche Seiten gelesen werden? Ohne dein Ja lädt nichts von Google.{' '}
+      <a href={datenschutz}>Datenschutz</a>
+    </p>
+    <div>
+      <button type="button" data-einwilligung="nein">Ablehnen</button>
+      <button type="button" data-einwilligung="ja">Zustimmen</button>
+    </div>
+  </section>
+)}
+
+<style>
+  section {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 50;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 32px;
+    padding: 16px;
+    background: Canvas;
+    color: CanvasText;
+    border-top: 1px solid currentColor;
+  }
+  section[hidden] {
+    display: none;
+  }
+  p {
+    margin: 0;
+    max-width: 60ch;
+  }
+  div {
+    display: flex;
+    flex: 1 1 260px;
+    max-width: 400px;
+    gap: 8px;
+  }
+  button {
+    flex: 1;
+    min-height: 44px;
+    padding: 8px 16px;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 0;
+    cursor: pointer;
+  }
+</style>
+
+<script>
+  import { wahl, speichere, ladeGtm, loescheCookies } from '../scripts/messung';
+
+  const leiste = () => document.getElementById('einwilligung');
+
+  // Bei jedem Seitenaufruf: nach einem Ja messen, ohne Wahl fragen.
+  function start() {
+    const el = leiste();
+    if (!el) return;
+    if (wahl() === 'ja') ladeGtm(el.dataset.gtm);
+    el.hidden = wahl() !== null;
+  }
+  start();
+  // Mit ClientRouter läuft ein Skript nur einmal. Nach jedem Seitenwechsel noch einmal nachsehen.
+  document.addEventListener('astro:page-load', start);
+
+  // Ein Zuhörer am Dokument überlebt den Seitenwechsel, einer am Knopf nicht.
+  document.addEventListener('click', (e) => {
+    const el = leiste();
+    if (!el || !(e.target instanceof Element)) return;
+    const knopf = e.target.closest<HTMLElement>('[data-einwilligung]');
+    if (knopf) {
+      const vorher = wahl();
+      const neu = knopf.dataset.einwilligung === 'ja' ? 'ja' : 'nein';
+      speichere(neu);
+      el.hidden = true;
+      if (neu === 'ja') ladeGtm(el.dataset.gtm);
+      // Widerruf nach einem Ja: Cookies weg und neu laden, sonst läuft der Tag Manager auf dieser Seite weiter.
+      else if (vorher === 'ja') { loescheCookies(); location.reload(); }
+      return;
+    }
+    if (e.target.closest('[data-einwilligung-oeffnen]')) {
+      el.hidden = false;
+      el.querySelector<HTMLElement>('[data-einwilligung]')?.focus();
+    }
+  });
+</script>
