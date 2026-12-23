@@ -1,6 +1,9 @@
 # Testet die Vorlage bei jeder Änderung am Baukasten: Minimalprojekt, Vorlage hinein,
 # dieselben Befehle wie vorlage/.github/workflows/pruefen.yml, danach absichtliche Fehler.
 # Ablauf in tests/vorlage-testen.sh. Im öffentlichen Repo ohne Kosten.
+#
+# Auf main folgt nach grünem Test das Release: Hat die oberste Version im CHANGELOG noch keins, legt der Job
+# `release` es an, mit dem Abschnitt aus dem CHANGELOG als Text. Ein vorhandenes Release ändert er nie.
 
 name: Vorlage testen
 
@@ -30,3 +33,32 @@ jobs:
 
       - name: Vorlage wie ein neues Projekt testen
         run: bash tests/vorlage-testen.sh "$RUNNER_TEMP/projekt"
+
+  release:
+    needs: testen
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Release anlegen, wenn die Version neu ist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md | cut -d' ' -f2)"
+          [ -n "$version" ] || { echo "Keine Version im CHANGELOG gefunden."; exit 1; }
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -qxF "v$version"; then
+            echo "Release v$version gibt es schon, nichts zu tun." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          awk '/^## [0-9]/ { n++; next } n == 1' CHANGELOG.md > "$RUNNER_TEMP/text.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/text.md" || { echo "Der Abschnitt zu $version ist leer."; exit 1; }
+          {
+            echo
+            echo "Du nutzt den Baukasten schon? In der README steht ein [fertiger Auftrag an Claude Code](https://github.com/$GITHUB_REPOSITORY#auf-eine-neue-version-gehen), der dein Projekt nachzieht und vorher fragt."
+          } >> "$RUNNER_TEMP/text.md"
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Astro-Baukasten $version" --notes-file "$RUNNER_TEMP/text.md"
+          echo "Release v$version angelegt." | tee -a "$GITHUB_STEP_SUMMARY"
