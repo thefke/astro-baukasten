@@ -19,6 +19,8 @@ const REGELN = {
   googleFonts: true,      // keine Requests an Google Fonts, Schriften selbst hosten
   gedankenstriche: true,  // kein Gedankenstrich als Einschub in Texten
   links: true,            // nach dem Build: jeder interne Link, Anker und jede Weiterleitung in dist/ hat ein Ziel
+  sitemap: true,          // nach dem Build: dist/sitemap.xml nennt genau die Seiten ohne noindex, mit glaubwürdigem Datum
+  schema: true,           // nach dem Build: strukturierte Daten (JSON-LD) sind gültig und stehen auch auf der Seite
 };
 
 const ROOT = path.resolve(process.argv[2] || process.cwd());
@@ -141,6 +143,7 @@ if (REGELN.googleFonts) {
 }
 if (REGELN.gedankenstriche) pruefeGedankenstriche(alle);
 if (REGELN.links) pruefeLinks();
+if (REGELN.sitemap || REGELN.schema) pruefeKoepfe();
 
 // Nach dem Build: interne Links (href, src, action, poster), Anker und Weiterleitungen in dist/_redirects.
 // Meldet Ziele, die es nicht gibt, fehlende Anker, relative Links, Weiterleitungen ins Leere
@@ -213,6 +216,104 @@ function pruefeLinks() {
     if (datei(r.von === '/' ? '/index.html' : r.von)) melden(`public/_redirects:${r.nr}`, `Für ${r.von} gibt es eine Datei, die Weiterleitung greift nicht`);
   }
   hinweise.push(`Links: ${html.length} Seiten, ${anzahl} interne Verweise und ${regeln.length} Weiterleitungen geprüft.`);
+}
+
+// Nach dem Build: Sitemap gegen die Seiten, strukturierte Daten gegen den sichtbaren Text.
+function pruefeKoepfe() {
+  const DIST = path.join(ROOT, 'dist');
+  if (!fs.existsSync(DIST)) { hinweise.push('Sitemap, Schema: dist/ fehlt, erst bauen (npm run check). Regeln übersprungen.'); return; }
+  const html = [];
+  (function lauf(o) {
+    for (const e of fs.readdirSync(o, { withFileTypes: true })) {
+      const p = path.join(o, e.name);
+      if (e.isDirectory()) lauf(p); else if (e.name.endsWith('.html')) html.push(p);
+    }
+  })(DIST);
+  const attribut = (tag, name) => (tag.match(new RegExp(`\\b${name}=["']([^"']*)["']`, 'i')) || [])[1];
+  const klar = (t) => t.replace(/&nbsp;|&#160;|\u00a0/g, ' ').replace(/&quot;|&#34;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+
+  const imIndex = new Map(); // Canonical -> Datei, nur Seiten ohne noindex
+  const gesperrt = new Set(); // Canonicals der Seiten mit noindex
+  let bloecke = 0;
+  for (const seite of html) {
+    const ort = path.relative(ROOT, seite);
+    const text = fs.readFileSync(seite, 'utf8');
+    const kopf = text.split(/<\/head>/i)[0];
+    const metas = kopf.match(/<meta\b[^>]*>/gi) || [];
+    const links = kopf.match(/<link\b[^>]*>/gi) || [];
+    const canonical = links.filter((l) => /^canonical$/i.test(attribut(l, 'rel') || '')).map((l) => attribut(l, 'href'))[0];
+    const noindex = metas.some((m) => /^(robots|googlebot)$/i.test(attribut(m, 'name') || '') && /noindex|none/i.test(attribut(m, 'content') || ''));
+    const weiterleitung = metas.some((m) => /^refresh$/i.test(attribut(m, 'http-equiv') || ''));
+    const ist404 = /^404(\.html|[\\/]index\.html)$/.test(path.relative(DIST, seite));
+    if (canonical && !ist404 && !weiterleitung) {
+      if (noindex) gesperrt.add(klar(canonical)); else imIndex.set(klar(canonical), ort);
+    }
+    if (!REGELN.schema) continue;
+
+    // Alle Knoten und Verweise der Seite einsammeln. Ein Verweis ist ein Objekt, das nur aus @id besteht.
+    const knoten = [];
+    const da = new Set();
+    const verweise = new Set();
+    for (const [, roh] of text.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+      bloecke++;
+      let daten;
+      try { daten = JSON.parse(roh); } catch (e) { befunde.push({ ort, regel: 'schema', text: `JSON-LD ist kein gültiges JSON: ${e.message}` }); continue; }
+      (function geh(o) {
+        if (Array.isArray(o)) { o.forEach(geh); return; }
+        if (!o || typeof o !== 'object') return;
+        if (typeof o['@id'] === 'string') (Object.keys(o).length === 1 ? verweise : da).add(o['@id']);
+        if (o['@type']) knoten.push(o);
+        Object.values(o).forEach(geh);
+      })(daten);
+    }
+    // Google löst Verweise nicht über Seiten hinweg auf. Verweise auf fremde Domains bleiben außen vor.
+    const eigene = canonical && /^https?:/.test(canonical) ? new URL(canonical).origin : null;
+    for (const id of verweise) {
+      if (!da.has(id) && (id.startsWith('#') || (eigene && id.startsWith(eigene)))) {
+        befunde.push({ ort, regel: 'schema', text: `@id-Verweis ohne Knoten auf derselben Seite: ${id}` });
+      }
+    }
+    const faq = knoten.filter((k) => [].concat(k['@type']).includes('FAQPage'));
+    if (faq.length) {
+      const sichtbar = klar(text.replace(/<(script|style|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ')).replace(/ (?=[?!.,:;])/g, '');
+      for (const f of faq) {
+        for (const q of [].concat(f.mainEntity || [])) {
+          const frage = klar(String((q && q.name) || '').replace(/<[^>]+>/g, ' ')).replace(/ (?=[?!.,:;])/g, '');
+          if (frage && !sichtbar.includes(frage)) befunde.push({ ort, regel: 'schema', text: `FAQ-Frage steht im Schema, aber nicht auf der Seite: ${frage}` });
+        }
+      }
+    }
+  }
+  if (REGELN.schema && bloecke) hinweise.push(`Schema: ${bloecke} JSON-LD-Blöcke auf ${html.length} Seiten geprüft.`);
+
+  if (!REGELN.sitemap) return;
+  const datei = path.join(DIST, 'sitemap.xml');
+  if (!fs.existsSync(datei)) {
+    if (!fs.existsSync(path.join(DIST, 'sitemap-index.xml'))) hinweise.push('Sitemap: dist/sitemap.xml fehlt. Sie entsteht mit scripts/sitemap.mjs als postbuild, sobald `site` in astro.config steht.');
+    return;
+  }
+  const ort = 'dist/sitemap.xml';
+  const meldeSitemap = (text) => befunde.push({ ort, regel: 'sitemap', text });
+  const eintraege = [...fs.readFileSync(datei, 'utf8').matchAll(/<url>([\s\S]*?)<\/url>/g)].map(([, u]) => ({
+    loc: klar((u.match(/<loc>([^<]*)<\/loc>/) || [])[1] || ''),
+    lastmod: (u.match(/<lastmod>([^<]*)<\/lastmod>/) || [])[1],
+  }));
+  const drin = new Set(eintraege.map((e) => e.loc));
+  for (const [url, seite] of imIndex) if (!drin.has(url)) meldeSitemap(`Seite fehlt in der Sitemap: ${url} (${seite})`);
+  const heute = new Date().toISOString().slice(0, 10);
+  for (const e of eintraege) {
+    if (!/^https?:\/\//.test(e.loc)) meldeSitemap(`Adresse ohne Domain: ${e.loc || '(leer)'}`);
+    if (gesperrt.has(e.loc) && !imIndex.has(e.loc)) meldeSitemap(`Seite steht auf noindex: ${e.loc}`);
+    if (e.lastmod && !/^\d{4}-\d{2}-\d{2}/.test(e.lastmod)) meldeSitemap(`Datum ist unlesbar: ${e.lastmod} bei ${e.loc}`);
+    else if (e.lastmod && e.lastmod.slice(0, 10) > heute) meldeSitemap(`Datum liegt in der Zukunft: ${e.lastmod} bei ${e.loc}`);
+  }
+  // Fast alle Seiten am selben Tag geändert: Das ist oft der Tag des Builds. Nach einem Umbau kann es stimmen, darum nur ein Hinweis.
+  const tage = eintraege.filter((e) => e.lastmod).map((e) => e.lastmod.slice(0, 10));
+  const haeufigster = tage.reduce((m, t) => m.set(t, (m.get(t) || 0) + 1), new Map());
+  const [tag, n] = [...haeufigster].sort((a, b) => b[1] - a[1])[0] || [];
+  if (tage.length >= 20 && n > tage.length * 0.9) hinweise.push(`Sitemap: ${n} von ${tage.length} Seiten tragen das Datum ${tag}. Ist das der Tag des Builds, ignoriert Google die Angabe.`);
+  hinweise.push(`Sitemap: ${eintraege.length} Adressen geprüft, ${tage.length} mit Datum.`);
 }
 
 for (const h of hinweise) console.log(`HINWEIS  ${h}`);

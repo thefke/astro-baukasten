@@ -1,6 +1,6 @@
 ---
 name: abschluss
-description: Session abschließen, bevor ein neuer Chat beginnt. Stand auf main, Korrekturen als Lessons, CLAUDE.md nachziehen, offene Fragen sammeln, Auftrag für die nächste Session. Nutzen, wenn jemand /abschluss aufruft, die Session beenden, den Chat wechseln oder eine neue Funktion anfangen will.
+description: Session abschließen, bevor ein neuer Chat beginnt. Stand auf main, Korrekturen als Lessons, CLAUDE.md nachziehen, offene Fragen sammeln, stand.md mit dem Auftrag für die nächste Session. Nutzen, wenn jemand /abschluss aufruft, die Session beenden, den Chat wechseln oder eine neue Funktion anfangen will.
 ---
 
 # Abschluss einer Session
@@ -31,20 +31,24 @@ Daraus einen Vorschlag bauen. Der Mensch korrigiert ihn, statt von vorn zu erzä
 
 Was nur Kunde oder Team beantworten kann, kommt nach `fragen.md`: je Frage Kontext und ein Vorschlag mit Grund.
 
-## 5. Prüfen und auf main
+## 5. stand.md neu schreiben
+
+Die Datei ersetzen, nichts anhängen: was live ist, was auf `main` wartet, worauf das Projekt wartet, der Auftrag für die nächste Session in einem Satz. „Fertig, wenn“ nennt etwas, das man nachmessen kann. Vorher `git fetch origin main` und die letzten Commits lesen, eine andere Session kann inzwischen etwas erledigt haben.
+
+## 6. Prüfen und auf main
 
 1. `npm run check`, danach `npm run smoke`. Ist eins rot: nicht mergen, den Befund in der Übergabe nennen.
-2. Commit mit einer Nachricht, die sagt, was und warum. Push.
+2. Commit mit einer Nachricht, die sagt, was und warum. Push. Bei einem Merge von Hand gilt die Nachricht des Merge-Commits, siehe `CLAUDE.md`, Deploys.
 3. Pull Request anlegen. Mergen, wenn <Regel: wer darf was mergen>. Sonst den Link zum Pull Request nennen und warten.
 4. Kein Branch bleibt nach der Session ohne Pull Request und ohne Grund offen.
 
-## 6. Übergabe
+## 7. Übergabe
 
 Kurz im Chat:
 
 - Was auf `main` liegt.
 - Was auf eine Freigabe wartet, mit Link.
-- Der Auftrag für die nächste Session in einem Satz zum Kopieren: „Lies CLAUDE.md und lessons.md. Baue <Funktion>. Fertig, wenn <prüfbares Kriterium>.“
+- Der Auftrag aus `stand.md` zum Kopieren.
 
 ## Regeln
 
